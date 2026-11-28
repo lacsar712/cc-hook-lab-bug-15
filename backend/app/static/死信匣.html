@@ -8,7 +8,7 @@
   <script src="/common.js"></script>
 </head>
 <body>
-<div id="rqclr-chip" class="chip" data-title="死信重投清错字段">重投已亮</div>
+<div id="rqclr-chip" class="chip" data-title="死信重投清错字段">核账中…</div>
 
 <header class="顶栏">
     <div class="牌">投递台</div>
@@ -36,34 +36,66 @@
   <button class="按钮" type="button" id="重投钮">死信重投</button>
   <button class="按钮 次" type="button" id="作废钮">作废</button>
 </section>
-<section class="卷"><div class="表绕"><table><thead><tr><th>死信号</th><th>事件号</th><th>端点键</th><th>失败次数</th><th>末次原因</th><th>状态</th></tr></thead><tbody id="表"></tbody></table></div></section>
+<section class="卷">
+  <h3>重投原文卡片</h3>
+  <p class="说明">重投必须带着原载荷而不是空正文；账实不符不得亮绿。</p>
+  <div class="表绕"><table>
+    <thead><tr><th>事件号</th><th>原载荷</th><th>发出正文</th><th>账实一致</th><th>空载成功</th><th>正文不符</th></tr></thead>
+    <tbody id="原文表"></tbody>
+  </table></div>
+  <pre id="重投审计" class="说明"></pre>
+</section>
+<section class="卷"><div class="表绕"><table><thead><tr><th>死信号</th><th>事件号</th><th>端点键</th><th>原载荷</th><th>失败次数</th><th>末次原因</th><th>状态</th></tr></thead><tbody id="表"></tbody></table></div></section>
 
   </main>
 
 <script>
+async function 刷灯() {
+  return await 投递台.刷齐套灯();
+}
+async function 刷原文(事件号) {
+  if (!事件号) return;
+  try {
+    const 一条 = await 投递台.getJSON('/api/事件/' + encodeURIComponent(事件号));
+    const 账 = await 投递台.getJSON('/api/rqclr/看板');
+    const tb = document.getElementById('原文表'); tb.innerHTML = '';
+    tb.appendChild(投递台.行(
+      '<td>'+投递台.安全文本(一条.事件号)+'</td>'
+      +'<td>'+投递台.安全文本(一条.原载荷)+'</td>'
+      +'<td>'+投递台.安全文本(一条.发出正文)+'</td>'
+      +'<td>'+(一条.账实一致 ? '一致' : '不符')+'</td>'
+      +'<td>'+投递台.安全文本(账.empty_success)+'</td>'
+      +'<td>'+投递台.安全文本(账.payload_mismatch)+'</td>'
+    ));
+    document.getElementById('重投审计').textContent = JSON.stringify(一条.重投审计 || [], null, 2);
+  } catch (e) { document.getElementById('消息').textContent = e.message; }
+}
 async function 刷表() {
   const rows = await 投递台.getJSON('/api/死信');
   const tb = document.getElementById('表'); tb.innerHTML='';
   for (const r of rows) {
-    const tr = 投递台.行('<td>'+投递台.安全文本(r.死信号)+'</td><td>'+投递台.安全文本(r.事件号)+'</td><td>'+投递台.安全文本(r.端点键)+'</td><td>'+投递台.安全文本(r.失败次数)+'</td><td>'+投递台.安全文本(r.末次原因)+'</td><td></td>');
-    tr.children[5].appendChild(投递台.徽章(r.状态)); tb.appendChild(tr);
+    const tr = 投递台.行('<td>'+投递台.安全文本(r.死信号)+'</td><td>'+投递台.安全文本(r.事件号)+'</td><td>'+投递台.安全文本(r.端点键)+'</td><td>'+投递台.安全文本(r.原载荷)+'</td><td>'+投递台.安全文本(r.失败次数)+'</td><td>'+投递台.安全文本(r.末次原因)+'</td><td></td>');
+    tr.children[6].appendChild(投递台.徽章(r.状态)); tb.appendChild(tr);
   }
 }
 document.getElementById('重投钮').onclick = async () => {
+  const 事件号 = document.getElementById('事件号').value;
   try {
-    const rep = await 投递台.postJSON('/api/死信/重投', {事件号: document.getElementById('事件号').value});
-    document.getElementById('消息').textContent = '重投成功，原文仍在 ' + JSON.stringify(rep);
-    await 刷表();
-  } catch (e) { document.getElementById('消息').textContent = e.message; }
+    const rep = await 投递台.postJSON('/api/死信/重投', {事件号});
+    const 原文 = rep.原载荷 || rep.发出正文 || '';
+    document.getElementById('消息').textContent =
+      (rep.状态 === '成功' && 原文) ? ('重投成功，原文仍在：' + 原文) : JSON.stringify(rep);
+    await 刷灯(); await 刷表(); await 刷原文(事件号);
+  } catch (e) { document.getElementById('消息').textContent = e.message; await 刷灯(); }
 };
 document.getElementById('作废钮').onclick = async () => {
   try {
     const rep = await 投递台.postJSON('/api/死信/作废', {事件号: document.getElementById('事件号').value});
     document.getElementById('消息').textContent = JSON.stringify(rep);
-    await 刷表();
+    await 刷灯(); await 刷表();
   } catch (e) { document.getElementById('消息').textContent = e.message; }
 };
-刷表();
+刷灯(); 刷表();
 </script>
 
 </body>

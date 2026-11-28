@@ -31,18 +31,53 @@
 <section class="卷">
   <label>事件号</label><input id="事件号"/>
   <button class="按钮" type="button" id="查">查询</button>
+  <p class="消息" id="消息"></p>
+</section>
+<section class="卷">
+  <h3>原文卡片（重投正文对原载荷）</h3>
+  <div class="表绕"><table>
+    <thead><tr><th>事件号</th><th>原载荷</th><th>事件正文</th><th>发出正文</th><th>账实一致</th></tr></thead>
+    <tbody id="卡表"></tbody>
+  </table></div>
+  <h4>重试列表</h4>
+  <div class="表绕"><table>
+    <thead><tr><th>尝试号</th><th>状态</th><th>响应码</th><th>载荷摘要</th><th>投递时</th></tr></thead>
+    <tbody id="尝试表"></tbody>
+  </table></div>
+  <h4>重投审计</h4>
+  <pre id="审计" class="说明"></pre>
   <pre id="出" class="说明"></pre>
 </section>
 
   </main>
 
 <script>
-document.getElementById('查').onclick = async () => {
+async function 查(事件号) {
   try {
-    const id = document.getElementById('事件号').value;
-    document.getElementById('出').textContent = JSON.stringify(await 投递台.getJSON('/api/事件/'+encodeURIComponent(id)), null, 2);
-  } catch (e) { document.getElementById('出').textContent = e.message; }
-};
+    const 一条 = await 投递台.getJSON('/api/事件/' + encodeURIComponent(事件号));
+    const 卡 = document.getElementById('卡表'); 卡.innerHTML = '';
+    卡.appendChild(投递台.行(
+      '<td>'+投递台.安全文本(一条.事件号)+'</td>'
+      +'<td>'+投递台.安全文本(一条.原载荷)+'</td>'
+      +'<td>'+投递台.安全文本(一条.载荷摘要)+'</td>'
+      +'<td>'+投递台.安全文本(一条.发出正文)+'</td>'
+      +'<td>'+(一条.账实一致 ? '一致' : '不符')+'</td>'
+    ));
+    const tb = document.getElementById('尝试表'); tb.innerHTML = '';
+    for (const a of (一条.尝试 || [])) {
+      tb.appendChild(投递台.行(
+        '<td>'+投递台.安全文本(a.尝试号)+'</td>'
+        +'<td>'+投递台.安全文本(a.状态)+'</td>'
+        +'<td>'+投递台.安全文本(a.响应码)+'</td>'
+        +'<td>'+投递台.安全文本(a.载荷摘要)+'</td>'
+        +'<td>'+投递台.安全文本(a.投递时)+'</td>'
+      ));
+    }
+    document.getElementById('审计').textContent = JSON.stringify(一条.重投审计 || [], null, 2);
+    document.getElementById('出').textContent = JSON.stringify(一条, null, 2);
+  } catch (e) { document.getElementById('消息').textContent = e.message; }
+}
+document.getElementById('查').onclick = () => 查(document.getElementById('事件号').value);
 </script>
 
 </body>

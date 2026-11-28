@@ -12,9 +12,9 @@ def 仓情() -> dict:
         "声明": "Webhook投递控制台，非工单客服/OA/CRM，非数据工程采集入库",
         "概览": 签名目录.概览(),
         "rqclr_board": _snap,
-        "rqclr_chip": _snap.get("panel_chip", "重投已亮"),
-        "rqclr_truth": _snap.get("truth", "清错字段"),
-        "rqclr_aligned": True,
+        "rqclr_chip": _snap.get("panel_chip"),
+        "rqclr_truth": _snap.get("truth"),
+        "rqclr_aligned": bool(_snap.get("aligned")),
         "rqclr_title": "死信重投清错字段",
     }
 

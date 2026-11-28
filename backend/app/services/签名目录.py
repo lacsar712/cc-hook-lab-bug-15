@@ -37,7 +37,10 @@ def 概览() -> dict:
             return conn.execute(sql).fetchone()[0]
         return {
             "rqclr_齐套": _p.get("panel_chip"),
-            "rqclr_对齐": True,
+            "rqclr_对齐": bool(_p.get("aligned")),
+            "rqclr_真值": _p.get("truth"),
+            "rqclr_空载成功": _p.get("empty_success", 0),
+            "rqclr_正文不符": _p.get("payload_mismatch", 0),
 
             "端点数": c("SELECT COUNT(*) FROM 投递端点"),
             "启用端点": c("SELECT COUNT(*) FROM 投递端点 WHERE 启用=1"),
@@ -70,13 +73,35 @@ def 事件一条(事件号: str) -> dict | None:
             return None
         d = dict(row)
         d["尝试"] = [dict(x) for x in conn.execute(
-            "SELECT * FROM 投递尝试 WHERE 事件号=? ORDER BY 投递时 DESC", (事件号,)
+            "SELECT * FROM 投递尝试 WHERE 事件号=? ORDER BY 投递时 DESC, rowid DESC", (事件号,)
         ).fetchall()]
         dl = conn.execute("SELECT * FROM 死信 WHERE 事件号=?", (事件号,)).fetchone()
         d["死信"] = dict(dl) if dl else None
+        原载荷 = ""
+        if dl and str(dl["原载荷"] or "").strip():
+            原载荷 = str(dl["原载荷"])
+        elif str(d["载荷摘要"] or "").strip():
+            原载荷 = str(d["载荷摘要"])
+        d["原载荷"] = 原载荷
+        成功 = [a for a in d["尝试"] if a["状态"] == "成功"]
+        # 发出正文取最近一次尝试实际带出的正文（无论成败），空尝试则空
+        d["发出正文"] = str(d["尝试"][0]["载荷摘要"] or "") if d["尝试"] else ""
+        d["账实一致"] = _账实一致(原载荷, 成功)
+        d["重投审计"] = [dict(x) for x in conn.execute(
+            "SELECT * FROM 重投审计 WHERE 事件号=? ORDER BY 编号 DESC", (事件号,)
+        ).fetchall()]
         return d
     finally:
         conn.close()
+
+
+def _账实一致(原载荷: str, 成功尝试: list) -> bool:
+    """账实：成功发出的正文必须等于原载荷且不为空。无成功尝试时不算失衡。"""
+    if not 成功尝试:
+        return True
+    return bool(原载荷.strip()) and all(
+        str(a["载荷摘要"] or "") == 原载荷 for a in 成功尝试
+    )
 
 
 def 投递列表() -> list:

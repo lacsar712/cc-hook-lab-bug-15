@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS 投递尝试 (
   事件号 TEXT NOT NULL,
   端点键 TEXT NOT NULL,
   签名摘要 TEXT NOT NULL DEFAULT '',
+  载荷摘要 TEXT NOT NULL DEFAULT '',
   状态 TEXT NOT NULL DEFAULT '失败',
   响应码 INTEGER NOT NULL DEFAULT 0,
   说明 TEXT NOT NULL DEFAULT '',
@@ -47,9 +48,19 @@ CREATE TABLE IF NOT EXISTS 死信 (
   端点键 TEXT NOT NULL,
   失败次数 INTEGER NOT NULL DEFAULT 0,
   末次原因 TEXT NOT NULL DEFAULT '',
+  原载荷 TEXT NOT NULL DEFAULT '',
   状态 TEXT NOT NULL DEFAULT '待处置',
   入匣时 TEXT NOT NULL,
   FOREIGN KEY (事件号) REFERENCES 事件(事件号)
+);
+CREATE TABLE IF NOT EXISTS 重投审计 (
+  编号 INTEGER PRIMARY KEY AUTOINCREMENT,
+  时刻 TEXT NOT NULL,
+  事件号 TEXT NOT NULL,
+  原载荷 TEXT NOT NULL DEFAULT '',
+  发出正文 TEXT NOT NULL DEFAULT '',
+  结论 TEXT NOT NULL DEFAULT '',
+  详情 TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS 互证批次 (
   批次号 INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,6 +93,7 @@ def 此刻() -> str:
 def 初始化库() -> None:
     conn = 连接()
     conn.executescript(建表)
+    _迁移旧库(conn)
     _seed_rqclr_chip(conn)
     if conn.execute("SELECT COUNT(*) AS c FROM 用户").fetchone()["c"] == 0:
         conn.execute("INSERT INTO 用户(账号,密码哈希,角色) VALUES (?,?,?)", ("admin", "123456", "管理员"))
@@ -120,12 +132,12 @@ def 初始化库() -> None:
                 (*row, t, t),
             )
         conn.execute(
-            "INSERT INTO 投递尝试(尝试号,事件号,端点键,签名摘要,状态,响应码,说明,投递时) VALUES (?,?,?,?,?,?,?,?)",
-            ("TRY-demo-01", "EVT-demo-04", "ep-notify", "sig-demo", "成功", 200, "ok", t),
+            "INSERT INTO 投递尝试(尝试号,事件号,端点键,签名摘要,载荷摘要,状态,响应码,说明,投递时) VALUES (?,?,?,?,?,?,?,?,?)",
+            ("TRY-demo-01", "EVT-demo-04", "ep-notify", "sig-demo", "user=u7", "成功", 200, "ok", t),
         )
         conn.execute(
-            "INSERT INTO 死信(死信号,事件号,端点键,失败次数,末次原因,状态,入匣时) VALUES (?,?,?,?,?,?,?)",
-            ("DL-demo-01", "EVT-demo-05", "ep-billing", 3, "连接超时", "待处置", t),
+            "INSERT INTO 死信(死信号,事件号,端点键,失败次数,末次原因,原载荷,状态,入匣时) VALUES (?,?,?,?,?,?,?,?)",
+            ("DL-demo-01", "EVT-demo-05", "ep-billing", 3, "连接超时", "invoice=1002", "待处置", t),
         )
         conn.execute(
             "INSERT INTO 操作留痕(时刻,操作,事件号,详情) VALUES (?,?,?,?)",
@@ -134,6 +146,27 @@ def 初始化库() -> None:
     conn.commit()
     conn.close()
 
+
+
+def _迁移旧库(conn) -> None:
+    """旧库补列并回填原载荷，保证重投账册有原文可依。"""
+    def 列(表: str) -> set[str]:
+        return {r[1] for r in conn.execute(f"PRAGMA table_info({表})").fetchall()}
+
+    尝试列 = 列("投递尝试")
+    if "载荷摘要" not in 尝试列:
+        # 旧库补列出空即可；不回填，让历史空载尝试继续以「空载成功」示红，
+        # 不得拿事件现正文冒充原文已发出。
+        conn.execute("ALTER TABLE 投递尝试 ADD COLUMN 载荷摘要 TEXT NOT NULL DEFAULT ''")
+    死信列 = 列("死信")
+    if "原载荷" not in 死信列:
+        conn.execute("ALTER TABLE 死信 ADD COLUMN 原载荷 TEXT NOT NULL DEFAULT ''")
+    # 死信账册应保留原文：只在账册为空且事件仍有正文时补收，不伪造发出记录。
+    conn.execute(
+        "UPDATE 死信 SET 原载荷=(SELECT e.载荷摘要 FROM 事件 e WHERE e.事件号=死信.事件号)"
+        " WHERE 原载荷=''"
+        "   AND (SELECT e.载荷摘要 FROM 事件 e WHERE e.事件号=死信.事件号) IS NOT NULL"
+    )
 
 
 def _seed_rqclr_chip(conn) -> None:
